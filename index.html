@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dictionary App</title>
+    <link rel="stylesheet" href="stylesheet.css">
+</head>
+<body>
+    <div class="container">
+        <label class="switch">
+            <input type="checkbox" id="dark-mode-toggle">
+            <span class="slider round"></span>
+        </label>
+
+        <h1>Simple Dictionary</h1>
+
+        <div class="search-box">
+            <input type="text" id="word-input" placeholder="Enter a word...">
+            <button id="search-button">Search</button>
+        </div>
+
+        <div id="result-display" class="result-display">
+            <p>Type a word and press Search to get its definition!</p>
+        </div>
+
+        <div class="recently-searched">
+            <h3>Recently Searched:</h3>
+            <ul id="recent-words-list">
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        const wordInput = document.getElementById('word-input');
+        const searchButton = document.getElementById('search-button');
+        const resultDisplay = document.getElementById('result-display');
+        const recentWordsList = document.getElementById('recent-words-list');
+        const darkModeToggle = document.getElementById('dark-mode-toggle');
+
+        const MAX_RECENT_WORDS = 5;
+
+        searchButton.addEventListener('click', () => {
+            performSearch();
+        });
+
+        wordInput.addEventListener('keypress', (event) => {
+            if (event.key === 'Enter') {
+                performSearch();
+            }
+        });
+
+        darkModeToggle.addEventListener('change', () => {
+            if (darkModeToggle.checked) {
+                document.body.classList.add('dark-mode');
+                localStorage.setItem('darkMode', 'enabled');
+            } else {
+                document.body.classList.remove('dark-mode');
+                localStorage.setItem('darkMode', 'disabled');
+            }
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadRecentWords();
+            loadDarkModePreference();
+        });
+
+        async function performSearch() {
+            const word = wordInput.value.trim();
+
+            if (word === '') {
+                resultDisplay.innerHTML = '<p class="error-message">Please enter a word to search.</p>';
+                return;
+            }
+
+            resultDisplay.innerHTML = `<p>Searching for "${word}"...</p>`;
+
+            try {
+                const response = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${word}`);
+
+                if (!response.ok) {
+                    if (response.status === 404) {
+                        resultDisplay.innerHTML = `<p class="error-message">Word "${word}" not found. Please try another word.</p>`;
+                    } else {
+                        resultDisplay.innerHTML = `<p class="error-message">An error occurred: ${response.status} ${response.statusText}</p>`;
+                    }
+                    return;
+                }
+                
+                const data = await response.json();
+
+                displayResults(data);
+                saveRecentWord(word);
+                
+            } catch (error) {
+                console.error('Fetch error:', error);
+                resultDisplay.innerHTML = '<p class="error-message">Failed to fetch data. Please check your internet connection or try again later.</p>';
+            }
+        }
+
+        function displayResults(data) {
+            if (!data || data.length === 0) {
+                resultDisplay.innerHTML = '<p class="error-message">No definitions found for this word.</p>';
+                return;
+            }
+
+            const wordData = data[0];
+
+            let htmlContent = `
+                <h2 class="word-title">${wordData.word}</h2>
+            `;
+
+            const phoneticText = wordData.phonetic || (wordData.phonetics && wordData.phonetics.length > 0 && wordData.phonetics.find(p => p.text)?.text) || '';
+            if (phoneticText) {
+                htmlContent += `<p class="phonetic-spelling">${phoneticText}</p>`;
+            }
+
+            const audioLink = wordData.phonetics.find(p => p.audio && p.audio.includes('.mp3'))?.audio;
+            if (audioLink) {
+                htmlContent += `
+                    <audio controls class="pronunciation-audio">
+                        <source src="${audioLink}" type="audio/mpeg">
+                        Your browser does not support the audio element.
+                    </audio>
+                `;
+            }
+
+            if (wordData.meanings && wordData.meanings.length > 0) {
+                wordData.meanings.forEach(meaning => {
+                    htmlContent += `
+                        <h3 class="part-of-speech">${meaning.partOfSpeech}</h3>
+                    `;
+                    if (meaning.definitions && meaning.definitions.length > 0) {
+                        meaning.definitions.forEach((def, index) => {
+                            htmlContent += `
+                                <p class="definition"><strong>${index + 1}.</strong> ${def.definition}</p>
+                            `;
+                            if (def.example) {
+                                htmlContent += `
+                                    <p class="example-usage"><strong>Example:</strong> "${def.example}"</p>
+                                `;
+                            }
+                        });
+                    }
+                });
+            } else {
+                htmlContent += '<p>No meanings found for this word.</p>';
+            }
+
+            resultDisplay.innerHTML = htmlContent;
+        }
+
+        function loadRecentWords() {
+            const recentWords = JSON.parse(localStorage.getItem('recentWords')) || [];
+            recentWordsList.innerHTML = '';
+
+            if (recentWords.length === 0) {
+                recentWordsList.innerHTML = '<li>No recent searches.</li>';
+                return;
+            }
+
+            recentWords.forEach(word => {
+                const li = document.createElement('li');
+                li.textContent = word;
+                li.classList.add('recent-word-item');
+                li.addEventListener('click', () => {
+                    wordInput.value = word;
+                    performSearch();
+                });
+                recentWordsList.appendChild(li);
+            });
+        }
+
+        function saveRecentWord(word) {
+            let recentWords = JSON.parse(localStorage.getItem('recentWords')) || [];
+
+            recentWords = recentWords.filter(w => w.toLowerCase() !== word.toLowerCase());
+
+            recentWords.unshift(word);
+
+            if (recentWords.length > MAX_RECENT_WORDS) {
+                recentWords = recentWords.slice(0, MAX_RECENT_WORDS);
+            }
+
+            localStorage.setItem('recentWords', JSON.stringify(recentWords));
+            loadRecentWords();
+        }
+
+        function loadDarkModePreference() {
+            const isDarkMode = localStorage.getItem('darkMode') === 'enabled';
+            if (isDarkMode) {
+                document.body.classList.add('dark-mode');
+                darkModeToggle.checked = true;
+            } else {
+                document.body.classList.remove('dark-mode');
+                darkModeToggle.checked = false;
+            }
+        }
+    </script>
+</body>
+</html>
